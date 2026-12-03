@@ -2,6 +2,9 @@
 folders:
   - C:/Users/gunther/Dropbox/arkiv/larsArkiv/predikningar-studier/karismatik-helande/helande-uppsatser-bocker
 
+# Arkivets rot. recheck-json.py letar efter flyttade filer under den.
+archive_root: C:/Users/gunther/Dropbox/arkiv/larsArkiv/predikningar-studier
+
 # Filformat att behandla
 extensions:
   - .epub

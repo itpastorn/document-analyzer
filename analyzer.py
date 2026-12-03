@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sys
+import time
 import yaml
 import zipfile
 from pathlib import Path
@@ -47,11 +48,23 @@ def load_log(log_path):
             return json.load(f)
     return {}
 
-# Spara logg
+# Spara logg. Skriver först till en temporär fil och byter sedan ut originalet
+# i ett enda steg, så att ett avbrott mitt i skrivningen inte förstör registret.
+# Dropbox kan låsa filen under synkning – då görs några nya försök.
 def save_log(log_path, log_data):
-    Path(log_path).parent.mkdir(parents=True, exist_ok=True)
-    with open(log_path, "w", encoding="utf-8") as f:
+    path = Path(log_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(path.name + ".tmp")
+    with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(log_data, f, ensure_ascii=False, indent=2)
+    for attempt in range(5):
+        try:
+            os.replace(tmp_path, path)
+            return
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(0.5 * (attempt + 1))
 
 
 # ---------------------------------------------------------------------------
@@ -1195,6 +1208,28 @@ def collect_batch(client, pending_path, log, log_path, owner):
     print()
     return True
 
+# Bygg Word-rapport och RIS-fil ur registret. Gör inga API-anrop och ändrar
+# inte registret. Används sist i en analys, av --report-only och av
+# recheck-json.py.
+def write_reports(log, folder, extensions, noris=False):
+    folder_name = Path(folder).name
+    base_output = Path(folder) / "analyzer"
+    report_path = str(base_output / f"analys-{folder_name}.docx")
+    zotero_path = str(base_output / f"zotero-import-{folder_name}.ris")
+
+    # Alla analyserade verk i registret
+    all_results = [entry["analysis"] for entry in log.values() if entry_role(entry) == "primary"]
+    duplicates = [(k, v["primary"]) for k, v in log.items() if v.get("identical_bytes")]
+    broken = [(k, v.get("reason", "okänt fel")) for k, v in log.items() if entry_role(v) == "broken"]
+
+    print(f"Totalt i rapport: {len(all_results)} dokument.")
+
+    generate_word_report(all_results, report_path, folder_name,
+                         duplicates=duplicates, broken=broken,
+                         unanalyzed=unanalyzed_files(folder, extensions))
+    if not noris:
+        generate_zotero_export(all_results, zotero_path)
+
 def main():
     # Hantera kommandoradsargument
     parser = argparse.ArgumentParser(description="Analysera dokument i en mapp")
@@ -1209,6 +1244,8 @@ def main():
                         help="Visa vad som skulle göras, utan att anropa Claude eller ändra något")
     parser.add_argument("--batch", action="store_true",
                         help="Skicka nya dokument som batch till halva priset; resultaten hämtas vid nästa körning")
+    parser.add_argument("--report-only", action="store_true",
+                        help="Bygg bara om Word-rapport och RIS ur registret, utan analys och utan API-anrop")
     args = parser.parse_args()
 
     config = load_config()
@@ -1221,17 +1258,22 @@ def main():
     if args.folder:
         config["folders"] = [str(Path(args.folder).resolve())]
 
+    # Bara rapporterna ska byggas om: registret läses som det är, utan
+    # filnamnskontroll, rensning eller analys
+    if args.report_only:
+        folder = config["folders"][0]
+        log = load_log(str(Path(folder) / "analyzer" / "processed_files.json"))
+        write_reports(log, folder, [e.lower() for e in config["extensions"]], noris=args.noris)
+        return
+
     # Validera filnamn i alla mappar innan något annat körs
     for folder in config["folders"]:
         validate_filenames(folder)
 
     # Definiera alla sökvägar tidigt
     folder = config["folders"][0]
-    folder_name = Path(folder).name
     base_output = Path(folder) / "analyzer"
     log_path = str(base_output / "processed_files.json")
-    report_path = str(base_output / f"analys-{folder_name}.docx")
-    zotero_path = str(base_output / f"zotero-import-{folder_name}.ris")
     pending_path = str(base_output / "pending-batch.json")
     extensions = [e.lower() for e in config["extensions"]]
 
@@ -1392,18 +1434,7 @@ def main():
         print(f"\nKlart! {len(results)} dokument analyserade.")
         print_usage_summary(usage_totals)
 
-    # Bygg lista med alla resultat - nya + tidigare analyserade
-    all_results = [entry["analysis"] for entry in log.values() if entry_role(entry) == "primary"]
-    duplicates = [(k, v["primary"]) for k, v in log.items() if v.get("identical_bytes")]
-    broken = [(k, v.get("reason", "okänt fel")) for k, v in log.items() if entry_role(v) == "broken"]
-
-    print(f"Totalt i rapport: {len(all_results)} dokument.")
-
-    generate_word_report(all_results, report_path, folder_name,
-                         duplicates=duplicates, broken=broken,
-                         unanalyzed=unanalyzed_files(folder, extensions))
-    if not args.noris:
-        generate_zotero_export(all_results, zotero_path)
+    write_reports(log, folder, extensions, noris=args.noris)
 
 if __name__ == "__main__":
     main()

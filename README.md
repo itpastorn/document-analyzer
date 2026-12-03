@@ -40,13 +40,57 @@ Genomsöker en mapp med dokument (ej rekursivt), analyserar innehållet med hjä
 Alla analyser körs med `--batch` (se nedan). Tre saker utlöser en körning:
 
 1. **En `needs-analysis`-fil i mappen** – mappen analyseras och märkfilen raderas
-   efteråt. Misslyckas analysen behålls filen. Ligger `needs-analysis` i en mapp
-   som redan har en `analyzer`-undermapp är den ett misstag: den raderas utan att
-   analys körs.
+   efteråt. Misslyckas analysen behålls filen. Har mappen redan ett register
+   (`analyzer/processed_files.json`) som är nyare än märkfilen är märkfilen ett
+   misstag: den raderas utan att analys körs. Finns `logs/moved-files.json`
+   adopteras först de analyser som väntar på mappen (se nedan).
 2. **En väntande batch** – finns en `analyzer/pending-batch.json` körs analysen
    för att hämta resultaten, oavsett filernas tidsstämplar.
 3. **Nyare filer än loggen** – finns en `analyzer/processed_files.json` och någon
    fil i mappen är nyare än den, körs analysen om.
+
+### Flytta analyser när filer har flyttats
+
+När filer flyttas mellan mappar, eller byter namn, pekar registret på filer som
+inte längre finns. Nästa analys skulle då radera posterna, och filen skulle
+analyseras om på sin nya plats. `recheck-json.py` flyttar i stället den
+befintliga analysen dit filen ligger nu, utan API-anrop:
+
+```bash
+# Visa vad som skulle göras, utan att skriva något
+python recheck-json.py --folder /sökväg/till/mapp --check
+
+# Gör det
+python recheck-json.py --folder /sökväg/till/mapp
+
+# Alla mappar under en rot, följt av den vanliga analysen
+./analyze-all.sh --folder /sökväg/till/rot --recheck-json
+./analyze-all.sh --folder /sökväg/till/rot --recheck-json --dry-run
+```
+
+Skriptet letar upp varje saknad fil under arkivroten (`archive_root` i
+`config.yaml`), först på filnamn och sedan på innehåll (SHA-256), så att även
+filer som bytt namn hittas. Varje fil får ett av dessa utfall:
+
+| Utfall | Vad som händer |
+|---|---|
+| Flyttad till analyserad mapp | Posten läggs in i den mappens register |
+| Väntar på beslut | Filen ligger i en mapp utan `analyzer`. Posten sparas i `logs/moved-files.json`. Hit räknas också en fil i en standardundermapp som har ändrats efter analysen |
+| Raderad | Filen finns bara i `_to_delete/`. Posten sparas i loggen |
+| Hittades inte | Posten sparas i loggen, så att analysen inte går förlorad |
+| Konflikt | Flera träffar, eller så har målregistret redan en annan post. Posten sparas i loggen |
+
+I samtliga fall tas posten bort ur källmappens register, och Word-rapport och
+RIS-fil byggs om för de mappar som har ändrats.
+
+Väntande poster adopteras när deras mapp börjar analyseras: lägg en
+`needs-analysis`-fil i mappen och kör `analyze-all.sh`. Filer i
+standardundermapparna `rapporter/`, `transkriberingar/`, `tidsaxlar/` och
+`extracts/` ligger avsiktligt utanför analysen och blir kvar som väntande.
+
+Med `--recheck-json` kör `analyze-all.sh` kontrollen i ett eget pass före
+analysen och skriver en sammanställning sist. `--dry-run` gör att kontrollen
+körs med `--check`.
 
 ### Sortera RIS-filer
 
@@ -125,6 +169,8 @@ i `config.yaml` eller direkt via `--folder`-argumentet vid körning.
   att känna igen och spärra hans namn när belägg saknas. Hette tidigare
   `default_author` och fylldes då i som författare för alla okända dokument,
   vilket var orsaken till felaktiga författaruppgifter.
+- `archive_root` – arkivets rot. `recheck-json.py` letar efter flyttade filer
+  under den.
 - `anthropic.effort` – tankedjup (`low`, `medium`, `high`). Tomt värde stänger
   av tänkandet.
 - `excerpt_head`, `excerpt_tail` – antal tecken från dokumentets början och
@@ -178,6 +224,8 @@ inom en timme, senast inom 24 timmar. Nästa körning, med eller utan `--batch`,
 hämtar resultaten om batchen är klar och avslutas annars utan att göra något.
 Rapporten från körningen som skickar batchen innehåller bara tidigare analyserade
 dokument.
+`--report-only` – Bygger bara om Word-rapport och RIS-fil ur registret, utan
+analys och utan API-anrop. Registret ändras inte.
 
 ### Filer som hör ihop
 
@@ -338,6 +386,7 @@ Kräver dessutom: Python 3.12+, Anthropic API-nyckel, LibreOffice (för SDW/ODT)
 document-analyzer/
 ├── analyzer.py               # Huvudskript för dokumentanalys
 ├── analyze-all.sh            # Kör analysen i många mappar
+├── recheck-json.py           # Flyttar analyser när filer har flyttats
 ├── ris-sort.py               # Sorterar RIS-filer
 ├── convert-sam-to-docx.py    # Konverterar Ami Pro .SAM till DOCX
 ├── convert-doc-to-docx.ps1   # Konverterar gamla .DOC till DOCX
