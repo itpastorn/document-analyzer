@@ -40,7 +40,7 @@ Använd **aldrig** understreck i filnamn eller projektfilnamn.
 
 ## `recheck-json.py` och `analyze-all.sh --recheck-json`
 
-Byggt 2026-12-02 till 2026-12-03 och testat mot ett låtsasarkiv samt med `--check` mot hela arkivet. Avsnittet beskriver hur det är tänkt och byggt. Läget 2026-12-04: kört skarpt mot hela arkivet (175 register). `logs/moved-files.json` har 60 verk (65 filer): 50 `väntar`, 6 `saknas` och 4 `flyttad`. En ny `--check` efteråt gav 0 väntande, 0 saknade och 0 konflikter. Kvar: `karismatik-helande/karismatik-bocker-akademiska-uppsatser` hoppades över på grund av en väntande batch och ska kontrolleras när batchen har hämtats.
+Byggt 2026-12-02 till 2026-12-03 och testat mot ett låtsasarkiv samt med `--check` mot hela arkivet. Avsnittet beskriver hur det är tänkt och byggt. Läget 2026-12-04: kört skarpt mot hela arkivet (175 register). `logs/moved-files.json` har 60 verk (65 filer): 50 `väntar`, 6 `saknas` och 4 `flyttad`. En ny `--check` efteråt gav 0 väntande, 0 saknade och 0 konflikter. `karismatik-helande/karismatik-bocker-akademiska-uppsatser` hoppades över på grund av en väntande batch och kontrollerades med `--check` när batchen hade hämtats: 55 poster, alla oförändrade.
 
 ### Arbetssätt
 
